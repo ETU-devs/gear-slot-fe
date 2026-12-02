@@ -1,28 +1,37 @@
 <script setup lang="ts">
 import { fromDate, getLocalTimeZone, today } from '@internationalized/date'
 import type { CalendarDate } from '@internationalized/date'
-import type { EquipmentAvailability } from '#shared/types/api'
+import type { BusyInterval, EquipmentAvailability } from '#shared/types/api'
 import { apiMessage, apiStatus } from '~/utils/apiError'
 import { clipBusyIntervals, localDayRange } from '~/utils/availability'
 
-const props = defineProps<{ equipmentId: number, maintenance: boolean }>()
+const props = defineProps<{ equipmentId: number, maintenance?: boolean, period?: BusyInterval }>()
 defineEmits<{ book: [] }>()
+const titleId = useId()
 const date = defineModel<CalendarDate>()
 const timeZone = ref('')
 const api = useGearApi()
-const day = computed(() => date.value && timeZone.value ? localDayRange(date.value, timeZone.value) : undefined)
+const range = computed(() => {
+  if (!timeZone.value) return undefined
+  if (props.period) {
+    const { start_time: from, end_time: to } = props.period
+    return { from, to, start: new Date(from), end: new Date(to) }
+  }
+  const day = date.value && localDayRange(date.value, timeZone.value)
+  return day ? { ...day, from: day.start.toISOString(), to: day.end.toISOString() } : undefined
+})
 
 const { data, status, error, refresh, clear } = useAsyncData(
-  `gear:availability:${props.equipmentId}`,
+  `gear:availability:${props.equipmentId}${props.period ? ':conflict' : ''}`,
   async (_app, { signal }) => {
-    const range = day.value
-    if (!range) return { from: '', intervals: [] }
-    const from = range.start.toISOString()
+    const current = range.value
+    if (!current) return { from: '', to: '', intervals: [] }
+    const { from, to, start, end } = current
     const result = await api<EquipmentAvailability>(`/api/equipment/${props.equipmentId}/availability`, {
       signal,
-      query: { from, to: range.end.toISOString() }
+      query: { from, to }
     })
-    return { from, intervals: clipBusyIntervals(result.busy_intervals, range.start, range.end) }
+    return { from, to, intervals: clipBusyIntervals(result.busy_intervals, start, end) }
   },
   {
     server: false,
@@ -33,23 +42,27 @@ const { data, status, error, refresh, clear } = useAsyncData(
 )
 
 // Start immediately so deduplication can abort a request for the previous date.
-watch(day, (range) => {
-  if (range) void refresh()
+watch(range, (value) => {
+  if (value) void refresh()
   else clear()
 })
 
 onMounted(() => {
   timeZone.value = getLocalTimeZone()
-  date.value ??= today(timeZone.value)
+  if (!props.period) date.value ??= today(timeZone.value)
 })
 
-const intervals = computed(() => data.value?.from === day.value?.start.toISOString() ? data.value?.intervals : undefined)
+const intervals = computed(() => {
+  const result = data.value
+  return result?.from === range.value?.from && result?.to === range.value?.to ? result?.intervals : undefined
+})
 const formatter = computed(() => {
   const zone = timeZone.value
-  const range = day.value
-  const hasClockChange = range && fromDate(range.start, zone).offset !== fromDate(new Date(range.end.getTime() - 1), zone).offset
+  const current = range.value
+  const hasClockChange = current && fromDate(current.start, zone).offset !== fromDate(new Date(current.end.getTime() - 1), zone).offset
   return new Intl.DateTimeFormat('ru-RU', {
     timeZone: zone || 'UTC',
+    ...(props.period && { day: '2-digit', month: '2-digit', year: 'numeric' }),
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
@@ -58,15 +71,15 @@ const formatter = computed(() => {
 })
 
 function timeLabel(timestamp: number) {
-  return timestamp === day.value?.end.getTime() ? '24:00' : formatter.value.format(timestamp)
+  return !props.period && timestamp === range.value?.end.getTime() ? '24:00' : formatter.value.format(timestamp)
 }
 
 function segmentStyle(start: number, end: number) {
-  const range = day.value
-  if (!range) return
-  const dayStart = range.start.getTime()
-  const duration = range.end.getTime() - dayStart
-  return { left: `${100 * (start - dayStart) / duration}%`, width: `${100 * (end - start) / duration}%` }
+  const current = range.value
+  if (!current) return
+  const rangeStart = current.start.getTime()
+  const duration = current.end.getTime() - rangeStart
+  return { left: `${100 * (start - rangeStart) / duration}%`, width: `${100 * (end - start) / duration}%` }
 }
 
 defineExpose({ refresh })
@@ -74,8 +87,9 @@ defineExpose({ refresh })
 
 <template>
   <section
-    class="glass grid min-w-0 gap-5 rounded-3xl p-5 sm:p-8"
-    aria-labelledby="availability-title"
+    class="glass grid min-w-0 rounded-3xl"
+    :class="period ? 'gap-3 p-4' : 'gap-5 p-5 sm:p-8'"
+    :aria-labelledby="titleId"
   >
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div class="flex items-center gap-3">
@@ -83,11 +97,12 @@ defineExpose({ refresh })
           class="feature-icon"
           aria-hidden="true"
         ><UIcon name="i-lucide-calendar-clock" /></span>
-        <h2 id="availability-title">
-          Доступность оборудования
+        <h2 :id="titleId">
+          {{ period ? 'Занятость в выбранном интервале' : 'Доступность оборудования' }}
         </h2>
       </div>
       <UFormField
+        v-if="!period"
         label="Дата просмотра"
         class="w-full sm:w-auto"
       >
@@ -108,14 +123,14 @@ defineExpose({ refresh })
     />
 
     <div
-      v-if="!timeZone || (day && (status === 'idle' || status === 'pending'))"
+      v-if="!timeZone || (range && (status === 'idle' || status === 'pending'))"
       role="status"
       aria-label="Загрузка доступности"
     >
       <USkeleton class="h-20 rounded-xl" />
     </div>
     <UAlert
-      v-else-if="!day"
+      v-else-if="!range"
       role="alert"
       color="warning"
       variant="soft"
@@ -154,8 +169,8 @@ defineExpose({ refresh })
           />
         </div>
         <div class="mt-1 flex justify-between text-xs text-muted tabular-nums">
-          <span>{{ timeLabel(day.start.getTime()) }}</span>
-          <span>24:00</span>
+          <span>{{ timeLabel(range.start.getTime()) }}</span>
+          <span>{{ timeLabel(range.end.getTime()) }}</span>
         </div>
       </div>
       <div
@@ -179,22 +194,25 @@ defineExpose({ refresh })
           </li>
         </ul>
         <p class="text-sm">
-          Зелёные участки свободны от известных бронирований.
+          {{ period
+            ? 'Список включает все бронирования, в том числе вашу текущую бронь.'
+            : 'Зелёные участки свободны от известных бронирований.' }}
         </p>
       </div>
       <p
         v-else
         role="status"
       >
-        {{ maintenance ? 'На выбранную дату нет бронирований.' : 'На выбранную дату оборудование свободно' }}
+        {{ period ? 'На выбранный интервал нет бронирований.'
+          : maintenance ? 'На выбранную дату нет бронирований.' : 'На выбранную дату оборудование свободно' }}
       </p>
     </div>
     <UButton
-      v-if="!maintenance"
+      v-if="!maintenance && !period"
       variant="soft"
       icon="i-lucide-calendar-plus"
       class="justify-center sm:justify-self-start"
-      :disabled="!day"
+      :disabled="!range"
       @click="$emit('book')"
     >
       Забронировать

@@ -32,7 +32,7 @@ export function useSession() {
 }
 
 type GearRequestOptions = {
-  method?: 'POST' | 'DELETE'
+  method?: 'POST' | 'PATCH' | 'DELETE'
   body?: Record<string, unknown>
   query?: Record<string, string | undefined>
   signal?: AbortSignal

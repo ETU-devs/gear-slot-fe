@@ -34,7 +34,7 @@ export function clearGearSession(event: H3Event) {
 
 interface BackendOptions {
   auth?: boolean
-  method?: 'GET' | 'POST' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   body?: unknown
   query?: Record<string, unknown>
 }

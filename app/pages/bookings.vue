@@ -10,6 +10,7 @@ const api = useGearApi()
 const { user } = useSession()
 const selected = shallowRef<Booking>()
 const cancelOpen = ref(false)
+const editOpen = ref(false)
 const timeZone = ref('UTC')
 
 onMounted(() => {
@@ -50,6 +51,11 @@ function confirmCancel(booking: Booking) {
   cancelOpen.value = true
 }
 
+function editBooking(booking: Booking) {
+  selected.value = booking
+  editOpen.value = true
+}
+
 function onCancelled(id: number) {
   if (data.value) data.value = { ...data.value, bookings: data.value.bookings.filter(booking => booking.id !== id) }
   refresh()
@@ -62,7 +68,7 @@ function onCancelled(id: number) {
       <div class="hero-content">
         <span class="feature-icon"><UIcon name="i-lucide-calendar-days" /></span>
         <h1>Мои бронирования</h1>
-        <p>Просматривайте свои бронирования и освобождайте интервалы, если планы изменились.</p>
+        <p>Просматривайте свои бронирования, меняйте время или отменяйте бронь, если планы изменились.</p>
       </div>
       <div
         class="hero-art"
@@ -170,19 +176,36 @@ function onCancelled(id: number) {
                 <dd><time :datetime="booking.end_time">{{ formatter.format(new Date(booking.end_time)) }}</time></dd>
               </div>
             </dl>
-            <UButton
-              color="error"
-              variant="soft"
-              icon="i-lucide-calendar-x"
-              @click="confirmCancel(booking)"
-            >
-              Отменить
-            </UButton>
+            <div class="flex flex-wrap gap-2 sm:justify-end">
+              <UButton
+                variant="soft"
+                icon="i-lucide-pencil"
+                @click="editBooking(booking)"
+              >
+                Изменить
+              </UButton>
+              <UButton
+                color="error"
+                variant="soft"
+                icon="i-lucide-calendar-x"
+                @click="confirmCancel(booking)"
+              >
+                Отменить
+              </UButton>
+            </div>
           </li>
         </ul>
       </template>
     </section>
 
+    <BookingEditModal
+      v-if="selected"
+      v-model:open="editOpen"
+      :booking="selected"
+      :name="equipmentName(selected.equipment_id)"
+      @updated="refresh()"
+      @missing="refresh()"
+    />
     <BookingCancelModal
       v-if="selected"
       v-model:open="cancelOpen"

@@ -529,7 +529,6 @@ p { color: var(--secondary); }
     .section-heading, .section-heading h2 { align-self: flex-start; }
     .section-heading { flex-direction: column; }
     .booking-card { grid-template-columns: minmax(0, 1fr); }
-    .booking-card > button { justify-self: start; }
     .main-nav a { font-size: 0.82rem; padding-inline: 0.4rem; }
   }
 
