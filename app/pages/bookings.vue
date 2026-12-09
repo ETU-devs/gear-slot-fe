@@ -3,7 +3,7 @@ import { getLocalTimeZone, today } from '@internationalized/date'
 import type { CalendarDate } from '@internationalized/date'
 import type { Booking, Equipment } from '#shared/types/api'
 import { apiMessage, apiStatus } from '~/utils/apiError'
-import { bookingDayKey } from '~/utils/bookingTime'
+import { bookingDayKeys } from '~/utils/bookingTime'
 
 definePageMeta({ requiresAuth: true })
 useSeoMeta({ title: 'Мои бронирования' })
@@ -60,10 +60,11 @@ const bookingsByDay = computed(() => {
   const zone = timeZone.value
   if (!zone) return days
   for (const booking of data.value?.bookings ?? []) {
-    const key = bookingDayKey(booking.start_time, zone)
-    const group = days.get(key)
-    if (group) group.push(booking)
-    else days.set(key, [booking])
+    for (const key of bookingDayKeys(booking.start_time, booking.end_time, zone)) {
+      const group = days.get(key)
+      if (group) group.push(booking)
+      else days.set(key, [booking])
+    }
   }
   return days
 })

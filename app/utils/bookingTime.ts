@@ -4,6 +4,24 @@ import type { CalendarDate } from '@internationalized/date'
 export function bookingDayKey(timestamp: string, timeZone: string) {
   return toCalendarDate(fromDate(new Date(timestamp), timeZone)).toString()
 }
+// Все календарные дни (в зоне timeZone), которые покрывает полуинтервал [start, end).
+export function bookingDayKeys(start: string, end: string, timeZone: string): string[] {
+  const startMs = Date.parse(start)
+  const endMs = Date.parse(end)
+  if (!(endMs > startMs)) return []
+
+  // Последний день — по моменту end - 1 мс, чтобы конец ровно в полночь
+  // не захватывал следующий день (полуинтервал [start, end)).
+  let day = toCalendarDate(fromDate(new Date(startMs), timeZone))
+  const last = toCalendarDate(fromDate(new Date(endMs - 1), timeZone))
+
+  const keys: string[] = []
+  while (day.compare(last) <= 0) {
+    keys.push(day.toString())
+    day = day.add({ days: 1 })
+  }
+  return keys
+}
 
 export function bookingTimeFields(timestamp: string, timeZone = getLocalTimeZone()) {
   const local = fromDate(new Date(timestamp), timeZone)
