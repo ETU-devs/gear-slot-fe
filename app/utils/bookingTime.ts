@@ -1,6 +1,10 @@
 import { fromDate, getLocalTimeZone, Time, toCalendarDate, toCalendarDateTime } from '@internationalized/date'
 import type { CalendarDate } from '@internationalized/date'
 
+export function bookingDayKey(timestamp: string, timeZone: string) {
+  return toCalendarDate(fromDate(new Date(timestamp), timeZone)).toString()
+}
+
 export function bookingTimeFields(timestamp: string, timeZone = getLocalTimeZone()) {
   const local = fromDate(new Date(timestamp), timeZone)
   return { date: toCalendarDate(local), time: new Time(local.hour, local.minute) }

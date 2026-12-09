@@ -24,6 +24,7 @@ async function submit(interval: BusyInterval) {
       method: 'POST',
       body: { equipment_id: props.item.id, ...interval }
     })
+    clearNuxtData('gear:bookings')
     open.value = false
     emit('created')
     toast.add({

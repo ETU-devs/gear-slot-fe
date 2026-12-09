@@ -21,6 +21,7 @@ export interface Booking {
   id: number
   user_id: number
   equipment_id: number
+  equipment?: Pick<Equipment, 'id' | 'name' | 'status'> | null
   start_time: string
   end_time: string
   created_at: string

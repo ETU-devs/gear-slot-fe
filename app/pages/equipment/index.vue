@@ -24,7 +24,8 @@ const filters: { label: string, value: EquipmentStatus | 'all' }[] = [
   { label: 'Все статусы', value: 'all' },
   ...equipmentStatuses
 ]
-const addOpen = ref(false)
+const formOpen = ref(false)
+const editing = shallowRef<Equipment>()
 const bookOpen = ref(false)
 const selected = shallowRef<Equipment>()
 let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -67,6 +68,18 @@ function book(item: Equipment) {
   selected.value = item
   bookOpen.value = true
 }
+
+function openForm(item?: Equipment) {
+  editing.value = item
+  formOpen.value = true
+}
+
+function onEquipmentSaved(item: Equipment) {
+  if (editing.value) {
+    clearNuxtData(key => key === `gear:equipment:${item.id}` || key === 'gear:bookings')
+  }
+  return refresh()
+}
 </script>
 
 <template>
@@ -99,7 +112,7 @@ function book(item: Equipment) {
         <UButton
           v-if="user?.role === 'admin'"
           icon="i-lucide-plus"
-          @click="addOpen = true"
+          @click="openForm()"
         >
           Добавить оборудование
         </UButton>
@@ -175,16 +188,19 @@ function book(item: Equipment) {
           v-for="item in data"
           :key="item.id"
           :item="item"
+          :can-edit="user?.role === 'admin'"
           :details-to="{ path: `/equipment/${item.id}`, query: catalogQuery }"
           @book="book"
+          @edit="openForm"
         />
       </div>
     </section>
 
-    <EquipmentCreateModal
+    <EquipmentFormModal
       v-if="user?.role === 'admin'"
-      v-model:open="addOpen"
-      @created="refresh()"
+      v-model:open="formOpen"
+      :item="editing"
+      @saved="onEquipmentSaved"
     />
     <BookingCreateModal
       v-if="selected"

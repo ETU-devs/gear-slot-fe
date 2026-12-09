@@ -3,8 +3,8 @@ import type { Equipment } from '#shared/types/api'
 import type { RouteLocationRaw } from 'vue-router'
 import { equipmentVisual } from '~/utils/equipment'
 
-const props = defineProps<{ item: Equipment, detailsTo: RouteLocationRaw }>()
-defineEmits<{ book: [item: Equipment] }>()
+const props = defineProps<{ item: Equipment, detailsTo: RouteLocationRaw, canEdit?: boolean }>()
+defineEmits<{ book: [item: Equipment], edit: [item: Equipment] }>()
 const visual = computed(() => equipmentVisual(props.item.name))
 const available = computed(() => props.item.status === 'available')
 </script>
@@ -45,6 +45,17 @@ const available = computed(() => props.item.status === 'available')
         @click="$emit('book', item)"
       >
         Забронировать
+      </UButton>
+      <UButton
+        v-if="canEdit"
+        class="relative z-10"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-pencil"
+        block
+        @click="$emit('edit', item)"
+      >
+        Редактировать
       </UButton>
     </div>
   </article>

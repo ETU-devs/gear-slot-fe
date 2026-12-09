@@ -8,12 +8,14 @@ definePageMeta({ requiresAuth: true, key: route => route.path })
 
 const route = useRoute()
 const api = useGearApi()
+const { user } = useSession()
 const id = String(route.params.id)
 const backToCatalog = computed(() => ({
   path: '/equipment',
   query: { search: route.query.search, status: route.query.status }
 }))
 const bookOpen = ref(false)
+const editOpen = ref(false)
 const availabilityDate = shallowRef<CalendarDate>()
 const availability = useTemplateRef('availability')
 const { data: item, status, error, refresh } = await useAsyncData(
@@ -33,6 +35,11 @@ const errorTitle = computed(() => {
   return 'Не удалось загрузить оборудование'
 })
 useSeoMeta({ title: () => item.value?.name ?? 'Оборудование' })
+
+function onEquipmentSaved(updated: Equipment) {
+  item.value = updated
+  clearNuxtData(['gear:equipment', 'gear:bookings'])
+}
 </script>
 
 <template>
@@ -109,15 +116,27 @@ useSeoMeta({ title: () => item.value?.name ?? 'Оборудование' })
             <p v-if="available">
               Выберите время начала и окончания, чтобы забронировать оборудование.
             </p>
-            <UButton
-              size="lg"
-              icon="i-lucide-calendar-plus"
-              :disabled="!available"
-              class="justify-center sm:justify-self-start"
-              @click="bookOpen = true"
-            >
-              Забронировать
-            </UButton>
+            <div class="flex flex-wrap gap-2">
+              <UButton
+                size="lg"
+                icon="i-lucide-calendar-plus"
+                :disabled="!available"
+                class="justify-center sm:justify-self-start"
+                @click="bookOpen = true"
+              >
+                Забронировать
+              </UButton>
+              <UButton
+                v-if="user?.role === 'admin'"
+                size="lg"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-pencil"
+                @click="editOpen = true"
+              >
+                Редактировать
+              </UButton>
+            </div>
           </div>
         </div>
       </article>
@@ -134,6 +153,12 @@ useSeoMeta({ title: () => item.value?.name ?? 'Оборудование' })
         :initial-date="availabilityDate"
         @created="availability?.refresh()"
         @conflict="availability?.refresh()"
+      />
+      <EquipmentFormModal
+        v-if="user?.role === 'admin'"
+        v-model:open="editOpen"
+        :item="item"
+        @saved="onEquipmentSaved"
       />
     </template>
   </div>
