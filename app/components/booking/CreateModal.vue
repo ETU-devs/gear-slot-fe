@@ -10,6 +10,7 @@ const pending = ref(false)
 const errorMessage = ref('')
 const api = useGearApi()
 const toast = useToast()
+const bookingsLink = useBookingsLink()
 
 watch(open, (value) => {
   if (value) errorMessage.value = ''
@@ -32,7 +33,7 @@ async function submit(interval: BusyInterval) {
       description: props.item.name,
       color: 'success',
       icon: 'i-lucide-calendar-check',
-      actions: [{ label: 'Мои бронирования', to: '/bookings', color: 'success', variant: 'soft' }]
+      actions: [{ label: 'Мои бронирования', to: bookingsLink.value, color: 'success', variant: 'soft' }]
     })
   } catch (error) {
     errorMessage.value = apiMessage(error)

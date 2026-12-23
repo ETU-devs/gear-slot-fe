@@ -24,14 +24,17 @@ const available = computed(() => props.item.status === 'available')
       </span>
     </div>
     <div class="equipment-body">
-      <h3>
-        <NuxtLink
-          :to="detailsTo"
-          class="after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary"
-        >
-          {{ item.name }}
-        </NuxtLink>
-      </h3>
+      <div class="flex items-start justify-between gap-2">
+        <h3 class="min-w-0 wrap-anywhere">
+          <NuxtLink
+            :to="detailsTo"
+            class="after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary"
+          >
+            {{ item.name }}
+          </NuxtLink>
+        </h3>
+        <EquipmentFavoriteButton :id="item.id" />
+      </div>
       <p v-if="item.description">
         {{ item.description }}
       </p>

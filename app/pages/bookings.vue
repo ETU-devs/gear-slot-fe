@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { getLocalTimeZone, today } from '@internationalized/date'
-import type { CalendarDate } from '@internationalized/date'
+import type { CalendarDate, DateValue } from '@internationalized/date'
 import type { Booking, Equipment } from '#shared/types/api'
-import { apiMessage, apiStatus } from '~/utils/apiError'
+import { apiErrorDetail, apiMessage, apiStatus } from '~/utils/apiError'
 import { bookingDayKeys } from '~/utils/bookingTime'
 
 definePageMeta({ requiresAuth: true })
@@ -14,7 +14,13 @@ const selected = shallowRef<Booking>()
 const cancelOpen = ref(false)
 const editOpen = ref(false)
 const timeZone = ref<string>()
+const { search, from, to, active, validation, query, apply, updateSearch, reset } = useBookingFilters(timeZone)
+const dateFields = [
+  { key: 'from', label: 'С даты' },
+  { key: 'to', label: 'По дату' }
+] as const
 const selectedDay = shallowRef<CalendarDate>()
+const visibleDate = shallowRef<DateValue>()
 const view = useCookie<'list' | 'calendar'>('gear-bookings-view', { default: () => 'list' })
 const calendarView = computed(() => view.value === 'calendar')
 const views = [
@@ -24,7 +30,8 @@ const views = [
 
 onMounted(() => {
   timeZone.value = getLocalTimeZone()
-  selectedDay.value = today(timeZone.value)
+  selectedDay.value = from.value ?? to.value ?? today(timeZone.value)
+  visibleDate.value = selectedDay.value
 })
 
 const formatter = computed(() => new Intl.DateTimeFormat('ru-RU', {
@@ -38,7 +45,7 @@ const formatter = computed(() => new Intl.DateTimeFormat('ru-RU', {
 }))
 
 const { data, status, error, refresh } = await useAsyncData('gear:bookings', async (_app, { signal }) => {
-  const bookings = (await api<Booking[]>('/api/bookings', { signal }))
+  const bookings = (await api<Booking[]>('/api/bookings', { signal, query: query.value }))
     .filter(booking => booking.user_id === user.value?.id)
   let equipment: Equipment[] = []
   let namesUnavailable = false
@@ -51,16 +58,30 @@ const { data, status, error, refresh } = await useAsyncData('gear:bookings', asy
     }
   }
   return { bookings, equipment, namesUnavailable }
+}, { immediate: !!query.value, dedupe: 'cancel', enabled: () => !!query.value })
+
+watch(query, (params) => {
+  if (params) void refresh()
 })
-if (import.meta.server && apiStatus(error.value) === 401) await navigateTo('/login', { replace: true })
+watch([from, to], ([start, end], [oldStart, oldEnd]) => {
+  if (!timeZone.value || validation.value) return
+  if (start?.toString() === oldStart?.toString() && end?.toString() === oldEnd?.toString()) return
+  selectedDay.value = start ?? end ?? today(timeZone.value)
+  visibleDate.value = selectedDay.value
+})
+
+if (import.meta.server && (!user.value || apiStatus(error.value) === 401)) await navigateTo('/login', { replace: true })
 
 const names = computed(() => new Map(data.value?.equipment.map(item => [item.id, item.name])))
 const bookingsByDay = computed(() => {
   const days = new Map<string, Booking[]>()
   const zone = timeZone.value
   if (!zone) return days
+  const first = from.value?.toString()
+  const last = to.value?.toString()
   for (const booking of data.value?.bookings ?? []) {
     for (const key of bookingDayKeys(booking.start_time, booking.end_time, zone)) {
+      if ((first && key < first) || (last && key > last)) continue
       const group = days.get(key)
       if (group) group.push(booking)
       else days.set(key, [booking])
@@ -96,9 +117,9 @@ function editBooking(booking: Booking) {
   editOpen.value = true
 }
 
-function onCancelled(id: number) {
-  if (data.value) data.value = { ...data.value, bookings: data.value.bookings.filter(booking => booking.id !== id) }
-  refresh()
+function resetFilters() {
+  if (!active.value && !validation.value) void refresh()
+  void reset()
 }
 </script>
 
@@ -155,8 +176,70 @@ function onCancelled(id: number) {
           </UButton>
         </div>
       </div>
+      <div class="glass grid min-w-0 items-end gap-3 rounded-[1.25rem] p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_13rem_13rem_auto]">
+        <UInput
+          :model-value="search"
+          placeholder="Поиск по оборудованию"
+          aria-label="Поиск по оборудованию"
+          icon="i-lucide-search"
+          :maxlength="200"
+          class="w-full min-w-0"
+          @update:model-value="updateSearch"
+        >
+          <template #trailing>
+            <UButton
+              v-if="search"
+              icon="i-lucide-x"
+              aria-label="Очистить поиск"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              @click="updateSearch('')"
+            />
+          </template>
+        </UInput>
+        <div
+          v-for="field in dateFields"
+          :key="field.key"
+          class="grid min-w-0 gap-1"
+        >
+          <span class="text-sm font-medium">{{ field.label }}</span>
+          <div class="flex gap-1">
+            <CalendarDatePicker
+              :model-value="field.key === 'from' ? from : to"
+              :label="field.label"
+              :error-id="validation ? 'period-error' : undefined"
+              @update:model-value="field.key === 'from' ? apply($event, to) : apply(from, $event)"
+            />
+            <UButton
+              v-if="field.key === 'from' ? from : to"
+              icon="i-lucide-x"
+              :aria-label="`Очистить поле «${field.label}»`"
+              color="neutral"
+              variant="ghost"
+              @click="field.key === 'from' ? apply(undefined, to) : apply(from)"
+            />
+          </div>
+        </div>
+        <UButton
+          variant="soft"
+          icon="i-lucide-rotate-ccw"
+          class="justify-center"
+          @click="resetFilters"
+        >
+          Сбросить
+        </UButton>
+      </div>
+      <p
+        v-if="validation"
+        id="period-error"
+        role="alert"
+        class="text-error"
+      >
+        {{ validation }}
+      </p>
       <div
-        v-if="(status === 'pending' && !data) || (calendarView && !selectedDay)"
+        v-else-if="status === 'idle' || status === 'pending' || (calendarView && !selectedDay)"
         class="booking-list"
         role="status"
         aria-label="Загрузка бронирований"
@@ -174,7 +257,7 @@ function onCancelled(id: number) {
       >
         <span class="feature-icon"><UIcon name="i-lucide-wifi-off" /></span>
         <h3>Не удалось загрузить бронирования</h3>
-        <p>{{ apiMessage(error) }}</p>
+        <p>{{ apiStatus(error) === 400 ? apiErrorDetail(error) ?? apiMessage(error) : apiMessage(error) }}</p>
         <UButton
           variant="soft"
           icon="i-lucide-refresh-cw"
@@ -201,14 +284,15 @@ function onCancelled(id: number) {
         </UAlert>
         <div :class="calendarView ? 'grid items-start gap-4 xl:grid-cols-[20rem_minmax(0,1fr)]' : ''">
           <BookingMonthCalendar
-            v-if="calendarView && selectedDay && timeZone"
+            v-if="calendarView && selectedDay && visibleDate && timeZone"
             v-model="selectedDay"
+            v-model:visible-date="visibleDate"
             :time-zone="timeZone"
             :marked-days="markedDays"
           />
           <div class="grid min-w-0 content-start gap-3">
             <h3
-              v-if="calendarView"
+              v-if="calendarView && data?.bookings.length"
               aria-live="polite"
             >
               Бронирования на {{ selectedDayLabel }}
@@ -233,8 +317,21 @@ function onCancelled(id: number) {
               role="status"
             >
               <span class="feature-icon"><UIcon name="i-lucide-calendar-plus" /></span>
-              <h3>{{ calendarView ? 'На этот день у вас нет бронирований' : 'У вас пока нет бронирований' }}</h3>
+              <h3 v-if="data?.bookings.length">
+                На этот день у вас нет бронирований
+              </h3>
+              <h3 v-else>
+                {{ active ? 'По заданным условиям бронирований не найдено' : 'У вас пока нет бронирований' }}
+              </h3>
               <UButton
+                v-if="active && !data?.bookings.length"
+                variant="soft"
+                @click="resetFilters"
+              >
+                Сбросить фильтры
+              </UButton>
+              <UButton
+                v-else
                 to="/equipment"
                 trailing-icon="i-lucide-arrow-right"
               >
@@ -259,7 +356,7 @@ function onCancelled(id: number) {
       v-model:open="cancelOpen"
       :booking="selected"
       :name="equipmentName(selected)"
-      @cancelled="onCancelled"
+      @cancelled="refresh()"
     />
   </div>
 </template>

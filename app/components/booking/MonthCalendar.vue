@@ -5,7 +5,7 @@ import type { CalendarDate, DateValue } from '@internationalized/date'
 const props = defineProps<{ timeZone: string, markedDays: ReadonlySet<string> }>()
 const selected = defineModel<CalendarDate>({ required: true })
 const legendId = useId()
-const visibleDate = shallowRef<DateValue>(selected.value)
+const visibleDate = defineModel<DateValue>('visibleDate', { required: true })
 
 function selectDay(day?: DateValue) {
   if (day) selected.value = toCalendarDate(day)

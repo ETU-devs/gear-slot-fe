@@ -1,21 +1,21 @@
 <script setup lang="ts">
 import { apiMessage } from '~/utils/apiError'
 
-const { user } = useSession()
+const { user, reset } = useSession()
 const toast = useToast()
 const signingOut = ref(false)
-const links = [
+const bookingsLink = useBookingsLink()
+const links = computed(() => [
   { to: '/equipment', icon: 'i-lucide-layout-grid', label: 'Оборудование' },
-  { to: '/bookings', icon: 'i-lucide-calendar-days', label: 'Мои бронирования' }
-]
+  { to: bookingsLink.value, icon: 'i-lucide-calendar-days', label: 'Мои бронирования' }
+])
 
 async function logout() {
   if (signingOut.value) return
   signingOut.value = true
   try {
     await $fetch('/api/auth/logout', { method: 'POST' })
-    user.value = null
-    clearNuxtData(key => key.startsWith('gear:'))
+    reset()
     await navigateTo('/login', { replace: true })
   } catch (error) {
     toast.add({ title: 'Не удалось выйти', description: apiMessage(error), color: 'error' })

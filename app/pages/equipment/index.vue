@@ -10,6 +10,11 @@ const route = useRoute()
 const router = useRouter()
 const { user } = useSession()
 const api = useGearApi()
+const favoritesOnly = computed(() => route.query.favorites === '1')
+const modes = [
+  { label: 'Все оборудование', favorites: false, icon: 'i-lucide-layout-grid' },
+  { label: 'Избранное', favorites: true, icon: 'i-lucide-heart' }
+]
 const searchQuery = computed(() => typeof route.query.search === 'string' ? route.query.search : '')
 const statusQuery = computed(() => {
   const status = route.query.status
@@ -17,6 +22,7 @@ const statusQuery = computed(() => {
 })
 const search = ref(searchQuery.value)
 const catalogQuery = computed(() => ({
+  favorites: favoritesOnly.value ? '1' : undefined,
   search: search.value.trim() || undefined,
   status: statusQuery.value === 'all' ? undefined : statusQuery.value
 }))
@@ -30,11 +36,11 @@ const bookOpen = ref(false)
 const selected = shallowRef<Equipment>()
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-function updateQuery(text: string, status: EquipmentStatus | 'all') {
+function updateQuery(text: string, status: EquipmentStatus | 'all', favorites = favoritesOnly.value) {
   clearTimeout(searchTimer)
   search.value = text.trim()
   return router.replace({
-    query: { search: search.value || undefined, status: status === 'all' ? undefined : status }
+    query: { favorites: favorites ? '1' : undefined, search: search.value || undefined, status: status === 'all' ? undefined : status }
   })
 }
 
@@ -51,17 +57,32 @@ watch(searchQuery, (value) => {
 onBeforeRouteLeave(() => clearTimeout(searchTimer))
 onScopeDispose(() => clearTimeout(searchTimer))
 
+const favorites = useFavorites()
 const { data, status, error, refresh } = await useAsyncData(
   'gear:equipment',
-  (_app, { signal }) => api<Equipment[]>('/api/equipment', {
+  (_app, { signal }) => api<Equipment[]>(favoritesOnly.value ? '/api/favorites' : '/api/equipment', {
     signal,
     query: {
       search: searchQuery.value || undefined,
       status: statusQuery.value === 'all' ? undefined : statusQuery.value
     }
   }),
-  { watch: [searchQuery, statusQuery] }
+  { watch: [searchQuery, statusQuery, favoritesOnly] }
 )
+
+await favorites
+if (import.meta.server && !user.value) await navigateTo('/login', { replace: true })
+
+const emptyFavorites = computed(() => favoritesOnly.value && !favorites.data.value?.length)
+watch(favorites.data, (ids, previous) => {
+  if (!favoritesOnly.value || !ids || !previous) return
+  if (status.value === 'pending' || ids.length > previous.length) {
+    void refresh()
+  } else {
+    const remaining = new Set(ids)
+    data.value = data.value?.filter(item => remaining.has(item.id))
+  }
+})
 
 function book(item: Equipment) {
   if (item.status !== 'available') return
@@ -117,6 +138,22 @@ function onEquipmentSaved(item: Equipment) {
           Добавить оборудование
         </UButton>
       </div>
+      <div
+        role="group"
+        aria-label="Режим каталога"
+        class="flex flex-wrap gap-1"
+      >
+        <UButton
+          v-for="mode in modes"
+          :key="mode.label"
+          :icon="mode.icon"
+          :aria-pressed="favoritesOnly === mode.favorites"
+          :variant="favoritesOnly === mode.favorites ? 'solid' : 'soft'"
+          @click="updateQuery(search, statusQuery, mode.favorites)"
+        >
+          {{ mode.label }}
+        </UButton>
+      </div>
       <div class="glass filters">
         <UInput
           :model-value="search"
@@ -137,8 +174,12 @@ function onEquipmentSaved(item: Equipment) {
         />
       </div>
 
+      <EquipmentFavoriteError
+        v-if="favorites.error.value"
+        @retry="favorites.refresh()"
+      />
       <div
-        v-if="status === 'pending'"
+        v-if="status === 'pending' || (favoritesOnly && favorites.status.value === 'pending')"
         class="equipment-grid"
         role="status"
         aria-label="Загрузка оборудования"
@@ -166,14 +207,23 @@ function onEquipmentSaved(item: Equipment) {
         </UButton>
       </div>
       <div
-        v-else-if="!data?.length"
+        v-else-if="!data?.length && !(favoritesOnly && favorites.error.value)"
         class="glass list-state"
         role="status"
       >
         <span class="feature-icon"><UIcon name="i-lucide-package-open" /></span>
-        <h3>{{ searchQuery || statusQuery !== 'all' ? 'Ничего не найдено' : 'Каталог пока пуст' }}</h3>
+        <template v-if="emptyFavorites">
+          <h3>В избранном пока ничего нет</h3>
+          <p>Добавляйте оборудование в избранное, чтобы быстрее находить его</p>
+          <UButton @click="updateQuery(search, statusQuery, false)">
+            Перейти в каталог
+          </UButton>
+        </template>
+        <h3 v-else>
+          {{ searchQuery || statusQuery !== 'all' ? 'По заданным условиям ничего не найдено' : 'Каталог пока пуст' }}
+        </h3>
         <UButton
-          v-if="searchQuery || statusQuery !== 'all'"
+          v-if="!emptyFavorites && (searchQuery || statusQuery !== 'all')"
           variant="soft"
           @click="updateQuery('', 'all')"
         >

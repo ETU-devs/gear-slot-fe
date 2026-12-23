@@ -18,21 +18,33 @@ export function useSession() {
   const user = useState<User | null>('session-user', () => null)
   const { request, forwardSessionCookie } = useGearRequest()
 
+  const nuxtApp = useNuxtApp()
+
+  function reset() {
+    user.value = null
+    nuxtApp.runWithContext(() => {
+      clearNuxtData(key => key.startsWith('gear:'))
+      clearNuxtState(key => key.startsWith('gear:'), { reset: true })
+    })
+  }
+
   async function refresh() {
     try {
-      user.value = await request('/api/auth/me', { onResponse: forwardSessionCookie, retry: 0 })
+      const current = await request('/api/auth/me', { onResponse: forwardSessionCookie, retry: 0 })
+      if (user.value && current.id !== user.value.id) reset()
+      user.value = current
     } catch (error) {
       if (apiStatus(error) !== 401) throw error
-      user.value = null
+      reset()
     }
     return user.value
   }
 
-  return { user, refresh }
+  return { user, refresh, reset }
 }
 
 type GearRequestOptions = {
-  method?: 'POST' | 'PATCH' | 'DELETE'
+  method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: Record<string, unknown>
   query?: Record<string, string | undefined>
   signal?: AbortSignal
@@ -40,7 +52,7 @@ type GearRequestOptions = {
 
 export function useGearApi() {
   const { request, forwardSessionCookie } = useGearRequest()
-  const { user } = useSession()
+  const { reset } = useSession()
   const nuxtApp = useNuxtApp()
 
   return async function <T>(path: string, options?: GearRequestOptions) {
@@ -48,7 +60,7 @@ export function useGearApi() {
       return await request(path, { ...options, onResponse: forwardSessionCookie, retry: 0 }) as T
     } catch (error) {
       if (apiStatus(error) === 401) {
-        user.value = null
+        reset()
         if (import.meta.client) await nuxtApp.runWithContext(() => navigateTo('/login', { replace: true }))
       }
       throw error

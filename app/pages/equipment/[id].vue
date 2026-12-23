@@ -12,20 +12,22 @@ const { user } = useSession()
 const id = String(route.params.id)
 const backToCatalog = computed(() => ({
   path: '/equipment',
-  query: { search: route.query.search, status: route.query.status }
+  query: { favorites: route.query.favorites, search: route.query.search, status: route.query.status }
 }))
 const bookOpen = ref(false)
 const editOpen = ref(false)
 const availabilityDate = shallowRef<CalendarDate>()
 const availability = useTemplateRef('availability')
+const favorites = useFavorites()
 const { data: item, status, error, refresh } = await useAsyncData(
   `gear:equipment:${id}`,
   (_app, { signal }) => api<Equipment>(`/api/equipment/${encodeURIComponent(id)}`, { signal }),
   { lazy: true }
 )
 
+await favorites
 const errorStatus = computed(() => apiStatus(error.value))
-if (import.meta.server && errorStatus.value === 401) await navigateTo('/login', { replace: true })
+if (import.meta.server && (!user.value || errorStatus.value === 401)) await navigateTo('/login', { replace: true })
 
 const visual = computed(() => equipmentVisual(item.value?.name ?? ''))
 const available = computed(() => item.value?.status === 'available')
@@ -106,9 +108,16 @@ function onEquipmentSaved(updated: Equipment) {
           >
             <span />{{ available ? 'Доступно' : 'На обслуживании' }}
           </span>
-          <h1 id="equipment-title">
-            {{ item.name }}
-          </h1>
+          <div class="flex w-full items-start justify-between gap-2">
+            <h1 id="equipment-title">
+              {{ item.name }}
+            </h1>
+            <EquipmentFavoriteButton :id="item.id" />
+          </div>
+          <EquipmentFavoriteError
+            v-if="favorites.error.value"
+            @retry="favorites.refresh()"
+          />
           <p class="wrap-anywhere whitespace-pre-wrap">
             {{ item.description || 'Описание пока не добавлено.' }}
           </p>

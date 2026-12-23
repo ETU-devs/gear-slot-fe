@@ -1,7 +1,7 @@
 export default defineNuxtRouteMiddleware(async (to, from) => {
   const nuxtApp = useNuxtApp()
   if (import.meta.client && nuxtApp.isHydrating && nuxtApp.payload.serverRendered) return
-  if (import.meta.client && to.path === from.path && to.path === '/equipment') return
+  if (import.meta.client && to.path === from.path && ['/equipment', '/bookings'].includes(to.path)) return
 
   const guestPage = to.path === '/login' || to.path === '/register'
   const privatePage = to.meta.requiresAuth === true
